@@ -1,0 +1,94 @@
+# ReTimeCausal 合成数据示例
+
+# ---------------------------------------------------------------------------
+# 实验元信息
+# ---------------------------------------------------------------------------
+experiment:
+  name: "retimecausal_synthetic"  # 实验名称 (用于日志和输出文件命名)
+  seed: 42                        # 随机种子 (数据生成 + 模型初始化)
+  device: "auto"                   # 计算设备: auto | cpu | cuda
+  gpu_id: 0                       # GPU 编号 (仅 device=cuda 时生效)
+
+# ---------------------------------------------------------------------------
+# 数据参数
+# ---------------------------------------------------------------------------
+data:
+  data_dir: ""                    # 预生成数据路径, 非空时跳过在线生成直接加载
+  type: "LR"                      # 数据生成函数类型: LR(线性) | SIN | TANH
+  n_node: 20                      # 变量数 (节点数)
+  n_sample: 500                   # 独立时序样本数
+  T: 50                           # 序列长度 (时间步数)
+  max_lag: 1                      # 最大滞后阶数
+  edge_num: 20                    # 每阶滞后图的边数
+  is_dag: false                   # true=无环DAG | false=有向图(允许环)
+  noise_type: "gaussian"          # 噪声分布: laplace | gaussian | uniform
+  missing_rate: 0.8               # 缺失值比例 (0.0 ~ 1.0)
+
+# ---------------------------------------------------------------------------
+# EM 填补参数
+# ---------------------------------------------------------------------------
+em:
+  lr: 0.001                       # MLP 预测器学习率
+  weight_decay: 1e-5              # Adam 权重衰减
+  noise_type: "laplace"           # E-step 注入噪声类型: laplace | gaussian | uniform
+  noise_scale: 0.2                # E-step 初始/固定噪声幅度 (LR 类型时不加噪声)
+  noise_ema_alpha: 0.95          # 动态噪声 EMA 系数, 越大更新越慢
+  noise_scale_min: 0.05         # 动态噪声尺度下界
+  noise_scale_max: 0.4          # 动态噪声尺度上界, 防止正反馈膨胀
+  noise_residual_clip: 3.0      # 用 current_scale 的倍数裁剪残差后再估计噪声
+  learn_noise: false               # true=用观测残差动态更新每个变量的噪声尺度
+
+# ---------------------------------------------------------------------------
+# 因果发现参数 (dynotears)
+# ---------------------------------------------------------------------------
+dynotears:
+  lambda_a: 0.0001                # L1 正则化强度 (初始值, 每epoch递增)
+  lr: 0.001                       # dynotears 优化器学习率
+  max_iter: 2000                  # dynotears 最大迭代次数 (内部早停 patience=10)
+  nonlinear_gamma: 0.05           # RBF 核 gamma (仅 data.type != LR 时生效)
+  nonlinear_n_components: 400     # RFF 高维特征维度 (仅 data.type != LR 时生效)
+
+# ---------------------------------------------------------------------------
+# 图剪枝参数
+# ---------------------------------------------------------------------------
+pruning:
+  a_threshold: 0.01               # 连续权重图 → 二值图的阈值 (|weight| > a_threshold → 1)
+  prun_threshold: 0.1             # 线性系数剪枝阈值 (|coef| < prun_threshold → 移除边)
+  cut_off: 0.005                  # CAM/GAM 剪枝 p 值截断 (FDR 校正后)
+  num_basis: 20                   # CAM/GAM 样条基函数数 (仅 data.type != LR 时生效)
+
+# ---------------------------------------------------------------------------
+# 早停参数: held-out observed likelihood + EBIC + graph stability
+# ---------------------------------------------------------------------------
+early_stop:
+  enabled: true                  # true=使用验证观测似然/EBIC/图稳定性早停
+  validation_fraction: 0.1       # 从原始观测值中留出的验证比例
+  seed: 59                       # 验证 mask 随机种子
+  patience: 5                     # validation score 无改进的容忍轮数
+  min_epochs: 10                  # 至少训练轮数
+  min_delta: 0.0001              # validation score 最小改进阈值
+  ebic_gamma: 0.5                # EBIC 额外复杂度惩罚 gamma
+  ebic_weight: 1.0               # EBIC 惩罚权重
+  df_per_edge: null              # null=线性1, 非线性num_basis
+  stability_weight: 0.1          # 当前图相对上一轮图变化的惩罚权重
+  stability_window: 5            # 计算 recent_stability 的窗口长度
+  stability_tol: 0.05            # recent_stability 小于该值视为图稳定
+  require_stable_stop: true      # true=无改进且图稳定后才早停
+  stability_grace: 5             # 若长期不稳定, 额外等待这些轮后允许早停
+
+# ---------------------------------------------------------------------------
+# 训练参数
+# ---------------------------------------------------------------------------
+training:
+  epochs: 50                      # 最大训练轮数
+  batch_size: 256                 # 批大小
+  alpha: 0.7                      # 图平滑系数 (graph = alpha*prev + (1-alpha)*new)
+  lambda_a_increment: 0.001       # 每 epoch lambda_a 增量
+  lambda_a_max: 0.1               # lambda_a 上限
+
+# ---------------------------------------------------------------------------
+# 日志
+# ---------------------------------------------------------------------------
+logging:
+  level: 1                        # 日志级别: 0=DEBUG | 1=INFO | 2=WARNING
+  log_dir: "./logs"               # 日志和模型保存目录
